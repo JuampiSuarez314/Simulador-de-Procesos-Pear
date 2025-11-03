@@ -1,0 +1,73 @@
+# intento del proceso SRTF, igualemente ya me di cuenta que hay varias cosas por corregir porque no tuve en cuenta q el usuario pueda cargar procesos ni el máx de procesos y lo de las particiones:( 
+class Proceso:
+    def __init__(self, id, arribo, duracion):
+        self.id = id
+        self.arribo = arribo
+        self.duracion = duracion
+        self.restante = duracion
+        self.inicio = None
+        self.final = None
+        self.espera = 0
+
+
+def ejecutar_SRTF(lista_procesos):
+    tiempo_actual = 0
+    cola_listos = []
+    proceso_en_cpu = None
+    terminados = []
+
+    lista_procesos.sort(key=lambda p: p.arribo)
+
+    while len(terminados) < len(lista_procesos):
+        # muevo a la cola los procesos que llegan ahi(en el momento)
+        for p in lista_procesos:
+            # aca le meti esta condicion mas larga pq si le comparaba solo el t arribo con el actual cualquiera entraba a la cola de listos
+            if p.arribo <= tiempo_actual and p not in cola_listos and p not in terminados and p != proceso_en_cpu:
+                cola_listos.append(p)
+
+        # parte de SRTF:
+        if proceso_en_cpu:
+            todos = cola_listos + [proceso_en_cpu]
+            proceso_en_cpu = min(todos, key=lambda p: p.restante)
+            cola_listos = [p for p in todos if p != proceso_en_cpu]
+
+        elif cola_listos:
+            proceso_en_cpu = min(cola_listos, key=lambda p: p.restante)
+            cola_listos.remove(proceso_en_cpu)
+            if proceso_en_cpu.inicio is None:
+                proceso_en_cpu.inicio = tiempo_actual
+
+        # ejecuto 1 unidad de tiempo si hay proceso en CPU
+        if proceso_en_cpu:
+            proceso_en_cpu.restante -= 1
+            for p in cola_listos:
+                p.espera += 1
+
+            if proceso_en_cpu.restante == 0:
+                proceso_en_cpu.final = tiempo_actual + 1
+                terminados.append(proceso_en_cpu)
+                proceso_en_cpu = None
+
+        # muestro el estado y avanzo el tiempo
+        print(f"\nTiempo: {tiempo_actual}")
+        if proceso_en_cpu:
+            print(f"CPU: {proceso_en_cpu.id} (restante: {proceso_en_cpu.restante})")
+        else:
+            print("CPU libre")
+        print("Cola de listos:", [p.id for p in cola_listos])
+
+        tiempo_actual += 1
+    
+    print("\n--- RESULTADOS ---")
+    for p in terminados:
+        retorno = p.final - p.arribo
+        print(f"Proceso {p.id}: Retorno={retorno}, Espera={p.espera}, Final={p.final}")
+
+
+if __name__ == "__main__":
+    procesos = [
+        Proceso("P1", arribo=0, duracion=6),
+        Proceso("P2", arribo=2, duracion=4),
+        Proceso("P3", arribo=3, duracion=2)
+    ]
+    ejecutar_SRTF(procesos)
