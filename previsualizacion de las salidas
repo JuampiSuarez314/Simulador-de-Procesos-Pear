@@ -1,0 +1,77 @@
+•El estado del procesador
+
+Lo que imprime el simulador en el ciclo del reloj:
+
+t=  0 | CPU libre
+t=  1 | CPU -> P1 (rem=5)
+t=  2 | Ejecuta P1; rem=4
+t=  3 | Ejecuta P1; rem=3
+t=  4 | CPU -> P3 (rem=8)   (preempción por SRTF)
+t=  5 | Ejecuta P3; rem=7
+
+
+Previsualización:
+
+ ESTADO DEL PROCESADOR (EJEMPLO)
+t=  4 | CPU -> P3 (rem=8)
+t=  5 | Ejecuta P3; rem=7
+
+•La tabla de particiones de memoria
+
+
+ TABLA DE PARTICIONES DE MEMORIA (EJEMPLO)
+id | tam  | estado
+ A |   64 | PID=P1
+ B |   96 | LIBRE
+ C |  128 | PID=P3
+ D |   32 | LIBRE
+
+
+Acá suponemos que P1 termina:
+id | tam | estado
+ A |   64 | LIBRE
+ B |   96 | LIBRE
+ C |  128 | PID=P3
+ D |   32 | LIBRE
+
+•El estado de la cola de procesos listos y listos/suspendidos
+
+
+ COLA DE LISTOS
+[(P2, rem=7), (P4, rem=3)]
+
+
+ COLA DE LISTOS / SUSPENDIDOS (SECUNDARIA)
+[P6]
+
+
+ PROCESO EN CPU
+P3
+
+•Informe estadístico final
+
+suponemos que hay 4 procesos:
+P1: llegada=0, rafaga=5, fin=12, TAT=12, WT=7
+P2: llegada=1, rafaga=8, fin=20, TAT=19, WT=11
+P3: llegada=3, rafaga=10, fin=25, TAT=22, WT=12
+P4: llegada=5, rafaga=4,  fin=16, TAT=11, WT=7
+
+
+ INFORME ESTADÍSTICO FINAL DE LA SIMULACIÓN
+
+Proceso | Llegada | Ráfaga | Fin | TAT | WT
+   P1   |    0    |   5    | 12 | 12  | 7
+   P2   |    1    |   8    | 20 | 19  | 11
+   P3   |    3    |  10    | 25 | 22  | 12
+   P4   |    5    |   4    | 16 | 11  | 7
+
+Promedio TAT = (12 + 19 + 22 + 11) / 4 = 16  
+Promedio WT  = ( 7 + 11 + 12 + 7 ) / 4 = 9.25  
+
+Rendimiento del sistema:
+    cantidad de procesos terminados / tiempo total
+    4 / 25 = 0.16 procesos por unidad de tiempo
+
+
+
+
