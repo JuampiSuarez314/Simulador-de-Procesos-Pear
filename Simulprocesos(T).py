@@ -8,6 +8,11 @@ RUTA_PROCESOS = "procesos.csv"
 PAUSAR = True  # pedir Enter en eventos
 
 import re
+import os
+def limpiar_pantalla():
+    # Windows -> cls, Linux/Mac -> clear
+    os.system('cls' if os.name == 'nt' else 'clear')
+
 
 def orden_id(pid: str):
     """
@@ -70,17 +75,39 @@ def tabla_particiones(procesos):
 # =========================
 #  lectura de procesos 
 # =========================
-def leer_procesos_csv(ruta):
+def leer_procesos_csv(ruta, lote=None):
     procs = []
+    cur_lote = None
     try:
         with open(ruta, encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                if not line or line.startswith("#"):
+                if not line:
                     continue
-                pid, lle, raf, mem = line.split(",")
+
+                # Comentarios y detección de LOTE
+                if line.startswith("#"):
+                    m = re.search(r"LOTE\s+(\d+)", line.upper())
+                    if m:
+                        cur_lote = int(m.group(1))
+                    continue
+
+                # Línea de puntos "..."
+                if line == "...":
+                    continue
+
+                # Si se pidió un lote, filtrar por el lote actual
+                if lote is not None and cur_lote != lote:
+                    continue
+
+                try:
+                    pid, lle, raf, mem = [x.strip() for x in line.split(",")]
+                except ValueError:
+                    # Cualquier línea rara la salteamos
+                    continue
+
                 procs.append({
-                    "ID": pid.strip(),
+                    "ID": pid,
                     "TA": int(lle),
                     "TI": int(raf),
                     "MEM": int(mem),
@@ -105,6 +132,7 @@ def leer_procesos_csv(ruta):
         
     return procs
 
+
 # =========================
 #  SRTF
 # =========================
@@ -121,11 +149,25 @@ def elegir_srtf(listo):
 #  simulación
 # =========================
 def simular():
-    procesos = leer_procesos_csv(RUTA_PROCESOS)
+    # Elegir lote
+    while True:
+        try:
+            lote_str = input("Elegí lote a simular (1, 2 o 3): ")
+        except EOFError:
+            lote_str = "1"
+        try:
+            lote = int(lote_str)
+            if lote in (1, 2, 3):
+                break
+            print("Valor inválido. Debe ser 1, 2 o 3.")
+        except ValueError:
+            print("Valor inválido. Debe ser 1, 2 o 3.")
+
+    procesos = leer_procesos_csv(RUTA_PROCESOS, lote=lote)
     if not procesos:
         print("No hay procesos para simular.")
         return
-        
+
     TIEMPO = 0
     # listas de colas/estados
     nuevo = []
@@ -140,108 +182,120 @@ def simular():
 
     # BUCLE PRINCIPAL DE LA SIMULACIÓN
     while len(terminados) < len(procesos):
-        print(f"\n{'='*60}")
-        print(f"INICIO DE CICLO t={TIEMPO}")
-        print(f"{'='*60}")
-        
-        # ===================================================================
-        # FASE 1: LLEGADAS (TA == TIEMPO) -> Estado NUEVO
-        # ===================================================================
-        llegados_en_ti = [p for p in procesos 
-                          if p["TA"] == TIEMPO 
-                          and p not in nuevo 
-                          and p not in listo 
-                          and p not in listoysuspendido 
+        t_importante = False  # SOLO mostraremos este t si pasa algo importante
+
+        # =========================
+        # FASE 1: LLEGADAS (NUEVO)
+        # =========================
+        llegados_en_ti = [p for p in procesos
+                          if p["TA"] == TIEMPO
+                          and p not in nuevo
+                          and p not in listo
+                          and p not in listoysuspendido
                           and p != ejecucion
                           and p["ID"] not in terminados]
-        
-        if len(llegados_en_ti) > 1:
-            print(f"t={TIEMPO:>3} | LLEGAN {len(llegados_en_ti)} PROCESOS SIMULTÁNEAMENTE:")
-        
+
+        # (la llegada se registra en las listas, pero NO imprime nada si el t no es importante)
         for p in llegados_en_ti:
-            print(f"t={TIEMPO:>3} | Llegó {p['ID']} (TA={p['TA']}, MEM={p['MEM']}, TI={p['TI']}) -> Estado NUEVO")
             nuevo.append(p)
 
-        if len(llegados_en_ti) > 0:
-            pausa("Llegadas procesadas.")
-
-        # ===================================================================
-        # FASE 2: ADMISIÓN (NUEVO -> LISTO o LISTO/SUSPENDIDO)
-        # ===================================================================
+        # =========================
+        # FASE 2: ADMISIÓN (NUEVO -> LISTO o L/S)
+        # =========================
         i = 0
         while i < len(nuevo):
             p = nuevo[i]
-            
-            # Verificar GDM (Grado de Multiprogramación)
+
+            # Verificar GDM
             gdm_actual = len(listo) + (1 if ejecucion else 0)
             if gdm_actual >= 5:
-                print(f"t={TIEMPO:>3} | Admisión de {p['ID']} bloqueada. GDM={gdm_actual}/5")
+                if t_importante:
+                    print(f"t={TIEMPO:>3} | Admisión de {p['ID']} bloqueada. GDM={gdm_actual}/5")
                 break
 
-            # Intentar asignación Best-Fit
             idx = best_fit_idx(p["MEM"])
-            
+
             if idx is None:
                 # No hay partición disponible -> LISTO/SUSPENDIDO
                 listoysuspendido.append(p)
                 nuevo.pop(i)
-                print(f"t={TIEMPO:>3} | {p['ID']} -> LISTO/SUSPENDIDO (sin partición Best-Fit)")
+                if t_importante:
+                    print(f"t={TIEMPO:>3} | {p['ID']} -> LISTO/SUSPENDIDO (sin partición Best-Fit)")
             else:
-                # Asignación exitosa -> LISTO
+                # Asignación exitosa -> LISTO  -> t IMPORTANTE
                 PART = PARTICIONES_PROCESOS[idx]
                 PART["ocupado"] = p["ID"]
                 p["partAsign"] = PART["id"]
                 p["TA"] = TIEMPO
                 listo.append(p)
                 nuevo.pop(i)
+
+                if not t_importante:
+                    t_importante = True
+                    print(f"\n{'='*60}")
+                    print(f"INICIO DE CICLO t={TIEMPO}")
+                    print(f"{'='*60}")
+
                 print(f"t={TIEMPO:>3} | {p['ID']} asignado a Partición {PART['id']} -> LISTO")
                 print(tabla_particiones(procesos))
 
-        if len(llegados_en_ti) > 0:
-            pausa("Admisión completada.")
+        # Si hubo llegadas en este t y además es importante, avisamos
+        if llegados_en_ti and t_importante:
+            pausa("Llegadas y admisión procesadas.")
 
-        # ===================================================================
-        # FASE 3: PLANIFICACIÓN SRTF (Despacho o Preempción)
-        # CRÍTICO: Esto ocurre ANTES de ejecutar la unidad de tiempo
-        # ===================================================================
+        # =========================
+        # FASE 3: PLANIFICACIÓN SRTF
+        # =========================
         cand = elegir_srtf(listo)
-        
+
         if cand is not None:
             if ejecucion is None:
-                # DESPACHO: CPU libre, asignar candidato
+                # DESPACHO
                 ejecucion = cand
                 listo.remove(cand)
                 if ejecucion["tInicio"] is None:
                     ejecucion["tInicio"] = TIEMPO
-                print(f"t={TIEMPO:>3} | DESPACHO: CPU <- {ejecucion['ID']} (TI restante={ejecucion['TIrestante']})")
-                pausa("Despacho realizado.")
-                
+                if t_importante:
+                    print(f"t={TIEMPO:>3} | DESPACHO: CPU <- {ejecucion['ID']} (TI restante={ejecucion['TIrestante']})")
+                    pausa("Despacho realizado.")
+
             elif cand["TIrestante"] < ejecucion["TIrestante"]:
-                # PREEMPCIÓN: Candidato tiene menos tiempo restante
-                print(f"t={TIEMPO:>3} | PREEMPCIÓN: {ejecucion['ID']} (TI={ejecucion['TIrestante']}) desalojado")
+                # PREEMPCIÓN
+                if t_importante:
+                    print(f"t={TIEMPO:>3} | PREEMPCIÓN: {ejecucion['ID']} (TI={ejecucion['TIrestante']}) desalojado")
                 listo.append(ejecucion)
                 ejecucion = cand
                 listo.remove(cand)
                 if ejecucion["tInicio"] is None:
                     ejecucion["tInicio"] = TIEMPO
-                print(f"t={TIEMPO:>3} | CPU <- {ejecucion['ID']} (TI restante={ejecucion['TIrestante']})")
-                pausa("Preempción realizada.")
+                if t_importante:
+                    print(f"t={TIEMPO:>3} | CPU <- {ejecucion['ID']} (TI restante={ejecucion['TIrestante']})")
+                    pausa("Preempción realizada.")
 
-        # ===================================================================
-        # FASE 4: EJECUCIÓN (1 unidad de tiempo)
-        # ===================================================================
+        # =========================
+        # FASE 4: EJECUCIÓN (1 unidad)
+        # =========================
         if ejecucion is None:
-            print(f"t={TIEMPO:>3} | CPU OCIOSA")
+            if t_importante:
+                print(f"t={TIEMPO:>3} | CPU OCIOSA")
         else:
-            print(f"t={TIEMPO:>3} | EJECUTANDO: {ejecucion['ID']} | TI restante antes: {ejecucion['TIrestante']}")
+            if t_importante:
+                print(f"t={TIEMPO:>3} | EJECUTANDO: {ejecucion['ID']} | TI antes: {ejecucion['TIrestante']}")
             ejecucion["TIrestante"] -= 1
-            print(f"t={TIEMPO:>3} | EJECUTANDO: {ejecucion['ID']} | TI restante después: {ejecucion['TIrestante']}")
-            
-            # ===================================================================
-            # FASE 5: FINALIZACIÓN (si TI restante == 0)
-            # ===================================================================
+            if t_importante:
+                print(f"t={TIEMPO:>3} | EJECUTANDO: {ejecucion['ID']} | TI después: {ejecucion['TIrestante']}")
+
+            # =========================
+            # FASE 5: FINALIZACIÓN
+            # =========================
             if ejecucion["TIrestante"] == 0:
-                # El proceso termina AL FINALIZAR este ciclo
+                # Fin de proceso -> t IMPORTANTE (si aún no lo era)
+                if not t_importante:
+                    t_importante = True
+                    print(f"\n{'='*60}")
+                    print(f"INICIO DE CICLO t={TIEMPO}")
+                    print(f"{'='*60}")
+
                 ejecucion["tFin"] = TIEMPO + 1
                 pID_fin = ejecucion["ID"]
                 print(f"t={TIEMPO:>3} | ✓ FINALIZA: {pID_fin} (tFin={TIEMPO + 1})")
@@ -253,59 +307,69 @@ def simular():
                         part["ocupado"] = None
                         print(f"t={TIEMPO:>3} | Partición {part['id']} liberada")
                         break
-                
+
                 print(tabla_particiones(procesos))
                 pausa("Partición liberada.")
 
                 terminados.add(pID_fin)
                 ejecucion = None
 
-                # ===================================================================
-                # FASE 6: SUBIDA DE PROCESOS (LISTO/SUSPENDIDO -> LISTO)
-                # ===================================================================
+                # =========================
+                # FASE 6: SUBIDA L/S -> LISTO
+                # =========================
                 i = 0
                 while i < len(listoysuspendido):
                     p = listoysuspendido[i]
-                    
+
                     gdm_actual = len(listo) + (1 if ejecucion else 0)
                     if gdm_actual >= 5:
-                        print(f"t={TIEMPO:>3} | No se pueden subir más procesos. GDM={gdm_actual}/5")
+                        if t_importante:
+                            print(f"t={TIEMPO:>3} | No se pueden subir más procesos. GDM={gdm_actual}/5")
                         break
-                        
+
                     idx = best_fit_idx(p["MEM"])
                     if idx is None:
-                        i += 1  # Probar con el siguiente
+                        i += 1
                     else:
-                        # Subir proceso a memoria
                         PART = PARTICIONES_PROCESOS[idx]
                         PART["ocupado"] = p["ID"]
                         p["partAsign"] = PART["id"]
                         p["TA"] = TIEMPO
                         listo.append(p)
                         listoysuspendido.pop(i)
+
+                        if not t_importante:
+                            t_importante = True
+                            print(f"\n{'='*60}")
+                            print(f"INICIO DE CICLO t={TIEMPO}")
+                            print(f"{'='*60}")
+
                         print(f"t={TIEMPO:>3} | {p['ID']} SUBIDO: L/S -> LISTO (Partición {PART['id']})")
                         print(tabla_particiones(procesos))
                         pausa("Proceso subido a memoria.")
 
-        # ===================================================================
-        # RESUMEN DEL ESTADO ACTUAL
-        # ===================================================================
-        Nuevos = [x["ID"] for x in nuevo]
-        Listos = [(x["ID"], x["TIrestante"]) for x in listo]
-        Susp = [x["ID"] for x in listoysuspendido]
-        Ejecutando = ejecucion["ID"] if ejecucion else "—"
-        
-        print(f"\n--- Estado al final de t={TIEMPO} ---")
-        print(f"Nuevos: {Nuevos}")
-        print(f"Listos: {Listos}")
-        print(f"CPU: {Ejecutando}")
-        print(f"Listos/Suspendidos: {Susp}")
-        terminados_ordenados = sorted(terminados, key=orden_id)
-        print(f"Terminados: {terminados_ordenados}")
+        # =========================
+        # RESUMEN DEL ESTADO (solo si t_importante)
+        # =========================
+        if t_importante:
+            Nuevos = [x["ID"] for x in nuevo]
+            Listos = [(x["ID"], x["TIrestante"]) for x in listo]
+            Susp = [x["ID"] for x in listoysuspendido]
+            Ejecutando = ejecucion["ID"] if ejecucion else "—"
 
-        
-        # Avanzar tiempo
+            print(f"\n--- Estado al final de t={TIEMPO} ---")
+            print(f"Nuevos: {Nuevos}")
+            print(f"Listos: {Listos}")
+            print(f"CPU: {Ejecutando}")
+            print(f"Listos/Suspendidos: {Susp}")
+            terminados_ordenados = sorted(terminados, key=orden_id)
+            print(f"Terminados: {terminados_ordenados}")
+            pausa("Fin de t. Mostrar siguiente t")
+            limpiar_pantalla()
+
+        # Avanzar tiempo SIEMPRE
         TIEMPO += 1
+
 
     # ===================================================================
     # RESULTADOS FINALES
