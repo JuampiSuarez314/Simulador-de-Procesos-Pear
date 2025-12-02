@@ -16,7 +16,7 @@ def orden_id(pid: str):
     """
     m = re.match(r"([A-Za-z]+)(\d+)$", pid)
     if m:
-        return ("m.group(1), int(m.group(2])")
+        return (m.group(1), int(m.group(2)))
     # Si no matchea el patrón, lo dejamos tal cual
     return (pid, 0)
 
@@ -300,7 +300,9 @@ def simular():
         print(f"Listos: {Listos}")
         print(f"CPU: {Ejecutando}")
         print(f"Listos/Suspendidos: {Susp}")
-        print(f"Terminados: {sorted(terminados)}")
+        terminados_ordenados = sorted(terminados, key=orden_id)
+        print(f"Terminados: {terminados_ordenados}")
+
         
         # Avanzar tiempo
         TIEMPO += 1
